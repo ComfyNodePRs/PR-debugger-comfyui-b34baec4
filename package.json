@@ -1,0 +1,13 @@
+{
+	"type": "module",
+	"scripts": {
+		"eslint": "eslint js/*.js",
+		"pyflakes": "bash -c 'pyflakes *.py'",
+		"lint": "npm run eslint & npm run pyflakes"
+	},
+	"devDependencies": {
+		"@eslint/js": ">=10.0.1",
+		"eslint": ">=10.2.0",
+		"globals": "^17.8.0"
+	}
+}

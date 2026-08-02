@@ -1,0 +1,20 @@
+[project]
+name = "debugger-comfyui"
+version = "1.0.0"
+description = "Adds a debug viewer on the right panel"
+license = { file = "LICENSE" }
+dependencies = [
+]
+classifiers = [
+    "Operating System :: OS Independent"  # Works on all operating systems
+]
+dynamic = ["dependencies"]
+
+[project.urls]
+Repository = "https://github.com/niknah/debugger-comfyui"
+Repository = "https://github.com/niknah/debugger-comfyui/issues"
+
+[tool.comfy]
+PublisherId = "niknah"
+DisplayName = "Debugger for ComfyUI"
+Icon = "https://raw.githubusercontent.com/niknah/debugger-comfyui/refs/heads/main/Debugger_Logo.webp"
