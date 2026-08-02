@@ -12,7 +12,7 @@ dynamic = ["dependencies"]
 
 [project.urls]
 Repository = "https://github.com/niknah/debugger-comfyui"
-Repository = "https://github.com/niknah/debugger-comfyui/issues"
+"Bug Tracker" = "https://github.com/niknah/debugger-comfyui/issues"
 
 [tool.comfy]
 PublisherId = "niknah"
