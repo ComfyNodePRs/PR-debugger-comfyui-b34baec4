@@ -11,17 +11,20 @@ async def get_node_info(request):
     node_id = request.match_info.get('node_id')
     get_all = True if request.rel_url.query.get('all') else False
     get_all_attr = request.rel_url.query.get('depth', None)
-    (outputs, message) = await Debugger.get_node_info(node_id, get_all, get_all_attr)
+    node_ids = node_id.split(",")
 
-    if outputs is None:
-        return web.json_response({
-                "ok": False,
-                "mess": message,
-            })
-    else:
-        return web.json_response({
-            "outputs": outputs,
-            })
+    (outputs, messages) = await Debugger.get_node_infos(node_ids, get_all, get_all_attr)
+
+#    if outputs is None:
+#        return web.json_response({
+#                "ok": False,
+#                "mess": message,
+#            })
+#    else:
+    return web.json_response({
+        "outputs": outputs,
+        "messages": messages,
+        })
 
 class DebuggerExtension(ComfyExtension):
     @override

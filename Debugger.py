@@ -15,19 +15,34 @@ from execution import (
 )
 
 current_caches = None
-
+current_prompt_executor = None
 
 old_execute = PromptExecutor.execute_async
 
 
 async def new_execute_async(self, *args, **kwargs):
     global current_caches
+    global current_prompt_executor
 
     current_caches = self.caches
+    current_prompt_executor = self
 
     return await old_execute(self, *args, **kwargs)
 
 PromptExecutor.execute_async = new_execute_async
+
+
+#old_task_done = execution.PromptQueue.task_done
+#
+#def new_task_done(self, *args, **kwargs):
+#    global batch_failed
+#
+#    item_id = args[0]
+#    prompt = self.currently_running[item_id]
+#
+#    return old_task_done(self, *args, **kwargs)
+#
+#execution.PromptQueue.task_done = new_task_done
 
 
 
@@ -186,7 +201,20 @@ class SerializeAttributes:
                 return self.primitive_or_class(data) # type(data).__name__
 
 
-async def get_node_info(node_id, get_all, all_attr):
+async def get_node_infos(node_ids, get_all, all_attr):
+    all_outputs = {}
+    all_messages = []
+    for id in node_ids:
+        (outputs, message) = await get_node_info(id, get_all, all_attr)
+        if message:
+            all_messages.append( message)
+        if outputs:
+            all_outputs |= outputs
+
+    return (all_outputs, all_messages)
+
+
+async def get_node_info(node_id_full, get_all, all_attr):
     max_depth = 2
     if all_attr:
         max_depth = int(all_attr)
@@ -194,10 +222,16 @@ async def get_node_info(node_id, get_all, all_attr):
     if current_caches is None:
         return (None,"We have not ran anything yet.")
 
-    dynprompt = None
-    for cache in current_caches.all:
-        dynprompt = cache.dynprompt
-        break
+    dynprompt = current_caches.outputs.dynprompt
+    #for cache in current_caches.all:
+    #    dynprompt = cache.dynprompt
+    #    break
+
+    node_id_arr = node_id_full.split('s')
+    slot_ids = None
+    if(len(node_id_arr)>1):
+        slot_ids = [ int(i) for i in node_id_arr[1:] ]
+    node_id = node_id_arr[0]
 
     found_display_ids = [node_id]
     for orig_node_id,display_id in dynprompt.ephemeral_display.items():
@@ -210,8 +244,13 @@ async def get_node_info(node_id, get_all, all_attr):
         cached = await current_caches.outputs.get(display_id)
         if cached is None:
             continue
-        for output in cached.outputs:
+        from_outputs = cached.outputs
+        if slot_ids is not None:
+            from_outputs = [cached.outputs[slot_id] for slot_id in slot_ids if(slot_id < len(cached.outputs)) ]
+
+        for output in from_outputs:
             if isinstance(output, list):
+                # Don't know why.
                 # Conditioning is about 3 lists deep
                 # image is one list deep
                 tensor = None

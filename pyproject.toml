@@ -1,6 +1,6 @@
 [project]
 name = "debugger-comfyui"
-version = "1.0.0"
+version = "1.0.1"
 description = "Adds a debug viewer on the right panel"
 license = { file = "LICENSE" }
 dependencies = [

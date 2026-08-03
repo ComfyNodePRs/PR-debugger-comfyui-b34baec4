@@ -1,6 +1,9 @@
 import { app } from "../../scripts/app.js";
 import { renderjson } from "./renderjson.js";
 
+renderjson.set_sort_objects(true);
+renderjson.set_show_to_level(2);
+
 const nodeDefs = await app.getNodeDefs();
 
 if (!document.getElementById("debugger-comfyui-styles")) {
@@ -94,8 +97,6 @@ class DebugElement {
           outputClean = JSON.parse(outputClean);
         }
       }
-      renderjson.set_sort_objects(true);
-      renderjson.set_show_to_level(2);
       const rjson = renderjson(outputClean);
       return rjson;
     }
@@ -105,7 +106,7 @@ class DebugElement {
     const tables = document.createElement('div');
     for(const display_id in this.data.outputs) {
       const outputs = this.data.outputs[display_id];
-      const table = this.makeDebugTable(outputs);
+      const table = this.makeDebugTable(outputs, display_id);
 
       const h3 = document.createElement('h4');
       h3.innerHTML = `Node id: ${display_id}`;
@@ -117,21 +118,55 @@ class DebugElement {
     return tables;
   }
 
-  makeDebugTable(outputs) {
+  getNodeFromLongId(longId) {
+    const ids = longId.split(':');
+    let subgraph = app.graph;
+    let node = null;
+    for(const id of ids) {
+      node = subgraph.getNodeById(id);
+      if(node.subgraph) {
+        subgraph=node.subgraph;
+      }
+    }
+    return node;
+  }
+  getNodeDefFromLongId(longId) {
+    const node = this.getNodeFromLongId(longId);
+    if(node)
+      return nodeDefs[node.type];
+    return null;
+  }
+
+  makeDebugTable(outputs, longId) {
     const table = document.createElement('table');
     table.className = 'debugger-table';
     let o = 0;
-    for(const output_name of this.nodeDef.output_name) {
+    // for(const output_name of this.nodeDef.output_name) {
+    for(const output_data of outputs) {
+      const nodeDef = this.nodeDef || this.getNodeDefFromLongId(longId);
+      const output_name = nodeDef?.output_name?.[o] || (o+1);
       const tr = table.insertRow(-1);
-      const output_data = outputs[o];
+      // const output_data = outputs[o];
       if(output_data) {
         tr.insertCell(-1).innerHTML = output_name;
         const td = tr.insertCell(-1);
-        td.appendChild( this.makeDebugOutput(output_data));
+        const rjson = this.makeDebugOutput(output_data);
+        this.hideBigNodes(rjson);
+        td.appendChild(rjson );
       }
       ++o;
     }
     return table;
+  }
+
+  // hide keys with lots of stuff in them at first.
+  hideBigNodes(elem) {
+    for(const key of elem.querySelectorAll('.key')) {
+      const spans=key.nextElementSibling?.nextElementSibling;
+      if(spans && spans.children[1]?.children?.length>50) {
+        spans.querySelectorAll('.disclosure')?.[1]?.click();
+      }
+    }
   }
 
   makeAllButton() {
@@ -146,45 +181,93 @@ class DebugElement {
 
 
   makeDebugElement() {
+    const tableContainer = document.createElement('div');
+    tableContainer.className='debugger-table-container';
+
     let table;
-    if(this.data.mess) {
+
+    if(this.data.messages && this.data.messages.length>0) {
       const pre = document.createElement('pre');
-      pre.innerHTML=this.data.mess;
-      table = pre;
-    } else if(this.nodeDef) {
+      pre.innerHTML=this.data.messages.join("<br />");
+      tableContainer.appendChild(pre);
+    } 
+    //if(this.nodeDef) {
       table = this.makeDebugTables();
+    /*
     } else {
       // just dump the json, can't find the definition of the node
-      const pre = document.createElement('pre');
-      pre.innerHTML=JSON.stringify(this.data,null,4);
-      table = pre;
+      table = renderjson(this.data.outputs || this.data);
     }
-    return table;
+    */
+
+    if(table) {
+      tableContainer.appendChild(table);
+    }
+    return tableContainer;
   }
 }
 
 function getSubgraph(node) {
   return window.app.graph.subgraphs.get(node.type);
 }
+function getSubgraphOutputLink(subgraphNode, slotId) {
+  if(!subgraphNode.subgraph) {
+    return {node:subgraphNode, slot:slotId};
+  }
+  // output of subgraph goes into another subgraph
+  const outputLink = subgraphNode.subgraph.outputs[slotId]?.getLinks()?.[0];
+  if(!outputLink) {
+    console.error(`Slot not in subgraph: ${slotId}, subgraph id:${subgraphNode.id}`);
+    return null;
+  }
 
-function getNodeId(node) {
-  const id = node.id;
-  const subgraph = window.app.canvas.subgraph;
-  if(subgraph) {
-    let subgraphNode = null;
-    for(const node of window.app.graph.nodes) {
-      if(node.type == subgraph.id) {
-        subgraphNode = node;
-        break;
+  return getSubgraphOutputLink(subgraphNode.subgraph.getNodeById(outputLink.origin_id), outputLink.origin_slot);
+}
+function getSubgraphOutputNodes(subgraphNode) {
+  const subgraph = getSubgraph(subgraphNode);
+  if(!subgraph) {
+    return [];
+  }
+  const outputNodes = [];
+  for(const output of subgraph.outputs) {
+    for(const link of output.getLinks()) {
+      const nodeSlot = getSubgraphOutputLink(subgraph.getNodeById(link.origin_id), link.origin_slot);
+      if(nodeSlot)
+        outputNodes.push(nodeSlot);
+      //outputNodes.push({node:subgraph.getNodeById(link.origin_id), slot:link.origin_slot});
+    }
+  }
+  return outputNodes;
+}
+
+function getLongNodeId(node) {
+  function findSubgraphNode(list, subgraphId, prefix) {
+    for(const node of list) {
+      const nodePrefixId = `${prefix}${node.id}:`
+      if(node.type == subgraphId) {
+        return {node, prefix:nodePrefixId};
+      }
+      if(node.subgraph) {
+        const found = findSubgraphNode(node.subgraph.nodes, subgraphId, nodePrefixId);
+        if(found) {
+          return found;
+        }
       }
     }
+    return null;
+  }
+
+  const subgraph = node.graph;
+  // const subgraph = window.app.canvas.subgraph;
+  if(subgraph) {
+    const subgraphNode = findSubgraphNode(window.app.graph.nodes, subgraph.id, '');
     if(subgraphNode) {
-      return `${subgraphNode.id}:${id}`;
+      return `${subgraphNode.prefix}${node.id}`;
     } else {
       console.error(`Could not find subgraph node: ${subgraph.id}`);
     }
   }
-  return id;
+  return node.id;
 }
 
 
@@ -355,12 +438,27 @@ async function showDebugNode(node, all) {
     return;
   }
   extraTab.showDebugTabInfo(true);
-  const id = getNodeId(node)
+  let ids
 
   const tabInfoObj = extraTab.getTabInfo();
   let data = null;
-  if(getSubgraph(node)) {
-    data={mess:"Please select the output node inside the subgraph"};
+  const subgraphOutputNodes = getSubgraphOutputNodes(node);
+  if(subgraphOutputNodes.length>0) {
+    const longIds = {};
+    for(const nodeInfo of subgraphOutputNodes) {
+      const longId = getLongNodeId(nodeInfo.node);
+      if(!longIds[longId])
+        longIds[longId] = [];
+      longIds[longId].push(nodeInfo.slot);
+    }
+    const longSlotIds =[];
+    for(const longId in longIds) {
+      const slot_ids = longIds[longId];
+      longSlotIds.push( longId+'s'+slot_ids.join('s'));
+    }
+    ids = longSlotIds.join(',');
+  } else {
+    ids = getLongNodeId(node);
   }
 
   let loader = tabInfoObj.tabInfoContainer.querySelector('.debugger-loader');
@@ -376,7 +474,13 @@ async function showDebugNode(node, all) {
   }, 500);
   try {
     if(!data) {
-      data = await getDebugNode(id, all);
+      data = await getDebugNode(ids, all);
+      if(getSubgraph(node)) {
+        if(!data.messages) {
+          data.messages = [];
+        }
+        data.messages.unshift("Select the output node inside the subgraph for more detail");
+      }
     }
     if(tabInfoObj) {
       const debugElement = new DebugElement(node, data);
